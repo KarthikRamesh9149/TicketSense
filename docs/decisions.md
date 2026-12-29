@@ -9,7 +9,7 @@
 The [inbox](../src/main.jsx) sends the customer’s message and a ticket number. The [API](../api/desk.py) loads a fresh copy of the six [fictional orders](../api/orders.json). All delivery windows use **8 December 2026** as the reference date.
 
 1. **Classify the request.** GPT-OSS 20B selects one of 12 intents or `OTHER`. Only high-confidence requests to track an order, cancel it, request a refund or check a refund can proceed automatically.
-2. **Check the wording.** The API distinguishes an unwanted item from a withdrawn cancellation. “Cancel it because I don’t need it” and “I don’t need to cancel it” have different consequences.
+2. **Check the wording.** “Cancel it because I don’t need it” is a request to cancel. “Cancel it. Scratch that, I still want it” withdraws consent. The tool checks the message again before it can change an order or create a refund receipt.
 3. **Read the order.** GPT-OSS 120B requests `get_order`. The [agent loop](../api/_engine.py) checks the order ID, runs the tool in Python and returns the observation. The backpack is packed.
 4. **Confirm the action.** A matching lookup, an explicit cancellation and an eligible status allow `cancel_order` to update this request’s copy of the order. The receipt records ₹1,899. The reply uses the store’s 5–7 day refund window.
 5. **Check the draft.** The verifier checks the action, receipt and factual claims. If a cancellation succeeded but the model failed to finish, the inbox can show the recorded cancellation while sending the wording to review.
@@ -38,9 +38,11 @@ The model requests a tool with a JSON object. The application validates the tool
 | `KRT-104803` | Running shoes · refund processing | Ask when the refund started. The start date gives no confirmed bank credit date. |
 | `KRT-104804` | Smartwatch · delivered · ₹8,999 | Request money back. The amount exceeds the automatic eligibility limit. |
 | `KRT-104805` | Water bottle · placed | Ask for an address change. This requires human review. |
-| `KRT-104806` | Desk lamp · delivered · ₹749 | Ask “Where is my refund?” with the ID, then request a new refund in a second ticket. The distinction is **no existing refund** versus **eligible for a refund**. |
+| `KRT-104806` | Desk lamp · delivered · ₹749 | Try “Where is my refund for KRT-104806?” and then “Please return my money for KRT-104806.” The first checks the existing record. The second asks about a new refund. |
 
 A new refund needs a delivered order, **0 to 7 days** since delivery, an amount of **₹5,000 or less** and no existing refund. The decision reports eligibility. No money moves. For refund tracking, an explicit empty refund record must agree across two lookups. If the agent attempts to finish after a single lookup, the loop asks it to check the refund record. The verifier rejects missing or conflicting evidence.
+
+The verifier checks the wording of the reply as well as its action. A draft such as “We approved your refund” requires supporting records even if the model labels it as a simple status update. A cancellation receipt can support the store’s refund policy, but cannot establish that a bank has credited the money. The [agent tests](../tests/test_agent.py) exercise these cases without a provider key.
 
 ## API and sessions
 

@@ -272,12 +272,24 @@ def cancellation_instruction(text, order):
         "The item is unwanted", text, flags=re.I)
 
 
+def request_withdrawn(words):
+    """A proposed action is not consent when the customer takes it back."""
+    return bool(re.search(
+        r"\b(?:scratch (?:that|it|this)|never\s*mind|forget (?:it|that)|disregard|"
+        r"take (?:that|it) back|(?:changed|changing) (?:my|our) mind|on second thoughts?|"
+        r"hold (?:on|off)|stop (?:that|the request)|ignore (?:that|my (?:last|previous) request))\b",
+        words))
+
+
 def uncertain_cancellation(text):
     words = text.lower().replace("’", "'")
-    return bool(re.search(
+    return request_withdrawn(words) or bool(re.search(
         r"\b(?:didn'?t|did not|don'?t|never|not|wouldn'?t|won'?t|what (?:happens|if)|"
         r"what would|what will|how (?:do|can|to)|can i still|whether|suppose|hypothetically|"
-        r"if|unless|only asking|just asking|on second thoughts?|cancel\b.*?\bactually|"
+        r"if|unless|only asking|just asking|cancel\b.*?\bactually|"
+        r"still (?:want|need)(?! to cancel\b)|(?:want|need) (?:it|them|(?:the|my|this) order) "
+        r"(?:delivered|shipped|after all|instead)|(?:let|allow) (?:it|(?:the|my) order) (?:to )?ship|"
+        r"(?:continue|proceed|go ahead) with (?:it|(?:my|the|this) order)|"
         r"leave (?:it|the order|my order) alone|just checking|keep (?:it|them|(?:my|the|this|our) order))\b",
         words, re.S))
 
@@ -314,8 +326,25 @@ def execute_command(name, args, ids, steps, ticket_text, intent):
 
 
 def asks_about_refund(text):
-    return bool(re.search(r"\b(?:refunds?|reimbursements?|rebates?|restitution|compensation|money\s+back)\b",
-                          text, re.I))
+    return bool(re.search(
+        r"\b(?:refunds?|reimburse(?:ments?| me| us)|rebates?|restitution|compensation|"
+        r"(?:money|payment|funds) (?:back|(?:to be )?returned)|pay (?:me|us) back|"
+        r"(?:return|give(?: (?:me|us))? back|send back) (?:my|our|the) (?:money|payment|funds))\b",
+        " ".join(text.split()), re.I))
+
+
+def requests_new_refund(text):
+    """Check the words as well as the classifier before accepting START_REFUND."""
+    words = " ".join(text.lower().replace("’", "'").split())
+    if not asks_about_refund(words) or request_withdrawn(words):
+        return False
+    # Scope negation to the payment request. "I don't want the item" is a reason,
+    # while "I don't want my money back" is a refusal.
+    for clause in re.split(r"[,;.!?]|\b(?:but|please)\b", words):
+        refused = re.search(r"\b(?:no|not|don'?t|never|without|avoid|stop|decline|deny|cancel)\b", clause)
+        if refused and asks_about_refund(clause[refused.end():]):
+            return False
+    return not re.search(r"\b(?:where|when|how long|status|progress|pending|already|update|policy|if|unless)\b", words)
 
 
 def checking_refund(text, intent):
@@ -369,9 +398,11 @@ def customer_wording(reply, action, steps, tracking):
 
 
 def positive_payment_claims(text):
-    """Remove only the negated clause, preserving any subsequent positive claim."""
-    return re.sub(r"\bno refund (?:has been |was |is )?(?:issued|initiated|started|credited|paid|approved|processed)\b",
-                  "", text, flags=re.I)
+    """Strip only a negated event, never a second claim in the same sentence."""
+    event = r"(?:cancelled|canceled|issued|initiated|started|credited|paid|approved|processed|refunded|returned|completed)"
+    text = " ".join(text.lower().replace("’", "'").split())
+    return re.sub(r"\b(?:no refund (?:has been |was |is )?|(?:not|never|\w+n't) (?:yet )?(?:been )?)"
+                  + event + r"\b", "", text)
 
 
 def claim_problem(reply, action, steps):
@@ -465,7 +496,7 @@ def run_agent(ticket_text, model, max_steps=6, call=llm, *, intent=None) -> Agen
             # Any repair must use the existing observations within the same six-step budget.
             if action not in ("ASK_ORDER_ID", "ESCALATE"):
                 order = order_observation(steps)
-                if action == "START_REFUND" and (tracking or not asks_about_refund(ticket_text)):
+                if action == "START_REFUND" and (tracking or not requests_new_refund(ticket_text)):
                     observe({"error": "There is no request to start a refund. Reconsider the customer's words. "
                              "Do not move money or cancel anything. For a purchase the customer cannot keep, "
                              "offer a return if policy permits. Otherwise send unclear requests to a colleague."})
@@ -567,8 +598,13 @@ def verify(result, intent=None):
     if action == "OFFER_RETURN" and (intent not in (None, "cancel_order") or
                                      not (recent or order.get("status") == "shipped")):
         problems.append("return outside policy or wrong intent")
-    # Numeric facts alone cannot establish that a refund was paid or an order cancelled.
-    if re.search(r"\b(?:was|been|is|now|successfully)\s+cancel(?:l)?ed\b", reply, re.I):
+    # Customer-facing events need evidence in either voice, even in a status reply.
+    # The exact store notice describes a future policy, not an executed payment.
+    # Remove that notice only after a receipt, and check every other sentence.
+    event_text = reply.replace(POLICY["cancelled_refund"], "") if cancelled else reply
+    claims = positive_payment_claims(event_text)
+    if re.search(r"\b(?:cancell?ed|cancellation (?:was |is |has been )?(?:confirmed|successful|completed)|"
+                 r"(?:confirmed|completed) (?:the |your )?cancellation)\b", claims):
         if not cancelled and order.get("status") != "cancelled":
             problems.append("cancellation claim without evidence")
     refund = order.get("refund") or {}
@@ -582,9 +618,12 @@ def verify(result, intent=None):
             problems.append("missing refund confirmation")
     if refund and re.search(r"\bno refund (?:on record|on file|has been initiated|is recorded)\b", reply, re.I):
         problems.append("an existing refund was denied")
-    if re.search(r"\brefund\b.{0,40}\b(?:credited|paid|approved|completed|issued)\b", positive_payment_claims(reply), re.I):
-        if refund.get("status") != "credited":
-            problems.append("unconfirmed refund payment")
+    payment = r"(?:refunds?|reimbursement|money|payment|funds)"
+    completion = r"(?:credited|paid|approved|completed|issued|returned|reimbursed|sent)"
+    if refund.get("status") != "credited" and re.search(
+            rf"\b(?:refunded|reimbursed|{payment}[^.!?]{{0,45}}\b{completion}|"
+            rf"{completion}[^.!?]{{0,45}}\b{payment})\b", claims):
+        problems.append("unconfirmed refund payment")
     return problems
 
 def gate(result, intent=None):

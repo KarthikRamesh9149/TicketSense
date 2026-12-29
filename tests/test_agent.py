@@ -136,3 +136,68 @@ def test_local_launcher_uses_the_visitor_session(monkeypatch, has_key):
                 assert result.status_code == 503
     finally:
         os.environ.pop("TICKETSENSE_ACCESS_HASH", None)
+
+
+@pytest.mark.parametrize(
+    "reason", ["Scratch that, I still want it.", "Never mind.", "I still need it."]
+)
+def test_revoked_consent_blocks_both_cancellation_and_refund(reason):
+    with desk.scenario():
+        original = engine.get_order(PACKED)
+        steps = [{"action": "get_order", "observation": original}]
+        result = engine.execute_command(
+            "cancel_order",
+            {"order_id": PACKED},
+            {PACKED},
+            steps,
+            f"Cancel {PACKED}. {reason}",
+            "cancel_order",
+        )
+        assert engine.get_order(PACKED) == original
+        assert "error" in result
+
+
+@pytest.mark.parametrize(
+    "wording", ["Please return my money", "Please reimburse me", "Give me back my money"]
+)
+def test_plain_language_refund_on_eligible_order(wording):
+    oid = "KRT-104806"
+    outputs = iter(
+        [
+            {"action": "get_order", "arguments": {"order_id": oid}},
+            {"final": {"action": "START_REFUND", "reply": "Your order is eligible for a refund."}},
+        ]
+    )
+
+    def respond(messages, model, **kwargs):
+        return {"content": json.dumps(next(outputs))}
+
+    with desk.scenario():
+        result = engine.guarded_agent(f"{wording} for {oid}.", engine.LARGE, "get_refund", respond)
+        assert result.action == "START_REFUND" and not result.needs_human
+        assert engine.get_order(oid)["refund"] is None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "We have cancelled your order.",
+        "We approved your refund.",
+        "We've refunded your payment.",
+        "We canceled it.",
+        "We returned your money.",
+        "We have paid your refund.",
+    ],
+)
+def test_gate_requires_proof_for_active_claims(claim):
+    with desk.scenario():
+        record = engine.get_order("KRT-104806")
+        draft = engine.AgentResult(
+            action="SHARE_STATUS",
+            reply=claim,
+            steps=[{"action": "get_order", "observation": record}],
+            observations=[record],
+        )
+        result = engine.gate(draft, "track_order")
+        assert result.needs_human and result.action == "ESCALATE"
+        assert result.reply == engine.HOLDING_REPLY
