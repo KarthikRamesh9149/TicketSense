@@ -28,16 +28,29 @@ For a third case, try `Where is my refund for KRT-104803?` The running shoes hav
 
 ## How a reply earns its checkmark
 
-| Stage | What happens in this repository |
+| Stage | What happens on the server |
 | --- | --- |
-| **Route** | GPT-OSS 20B identifies the request. Ambiguous and unsupported requests go to review. |
-| **Look up** | Python matches one order ID. If the ID is missing or unknown, the desk asks for it. |
-| **Decide** | GPT-OSS 120B proposes an action from a small set. Python independently applies the shipping, cancellation and refund rules. |
-| **Draft** | When the decisions agree, the desk fills the draft with recorded facts. An edit removes the verified mark. |
+| **Classify** | GPT-OSS 20B identifies the intent and confidence. Low-confidence and unsupported requests go to a person. |
+| **Look up** | GPT-OSS 120B can request one of six tools per step. Python checks the command and supplies the observation. The agent has up to six steps to reach a decision. |
+| **Act** | A cancellation requires an explicit request, a matching lookup and a placed or packed order. Only a successful tool receipt confirms it. |
+| **Verify** | Python checks the action and draft against observed IDs, dates, amounts and policy. Failed checks send the ticket to review. Editing the draft clears the checkmark. |
 
-The [decision guide](docs/decisions.md) walks through the rules, request format and failure cases. The [policy](ticketsense/policy.py), [model interface](ticketsense/groq.py) and [orchestration](ticketsense/service.py) are separate so you can inspect each decision.
+The [decision guide](docs/decisions.md) follows a ticket through the [FastAPI handler](api/desk.py), [agent and tools](api/_engine.py) and [React inbox](src/main.jsx). To report that no refund exists, the agent must check both the order and its refund record. If those records disagree, the verifier sends the ticket to review.
 
-**Scope.** This is the runnable public edition of the Kartly inbox. The hosted demo uses a tool-calling agent. This edition uses a bounded two-model flow and builds replies from templates. They share the interface, six example orders and store policy. Exact wording can differ. The assessment notebook and evaluation data stay separate.
+**About this release.** All 14 application files match the source snapshot of the [live demo](https://ticketsense-kartly.vercel.app/). The [checksums](docs/production.sha256) cover the model prompts, tools, verifier, web interface, demo orders and deployment configuration. Credentials and assessment files stay outside the repository. Model responses can vary between runs.
+
+<details>
+<summary><strong>Verify the agent against the assessment notebook</strong></summary>
+
+The notebook and the live app share the classifier, prompts, six tools, agent loop and verifier. The notebook also contains the evaluation and saved outputs. The web app adds visitor sessions, a request budget and an inbox with six fictional orders.
+
+If you have the separately supplied notebook, run this command from the repository root. It reconstructs the inference code in memory and compares every byte with [api/_engine.py](api/_engine.py). It also checks the saved prompt and model choices. The [checker](tools/export_engine.py) runs offline, never executes notebook cells and leaves both files unchanged.
+
+```bash
+python tools/export_engine.py "/path/to/TicketSense_Assignment.ipynb"
+```
+
+</details>
 
 ## Run locally
 
@@ -48,13 +61,13 @@ git clone https://github.com/KarthikRamesh9149/TicketSense.git
 cd TicketSense
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-local.txt
 npm ci --ignore-scripts
 npm run build
 python -m ticketsense
 ```
 
-Open [127.0.0.1:8451](http://127.0.0.1:8451). The launcher accepts a [Groq key](https://console.groq.com/keys) at a hidden terminal prompt. Press **Enter** to explore the inbox and write manual replies without a key. A server process can also read `GROQ_API_KEY` from its environment. Keep keys out of browser settings and frontend builds.
+Open [127.0.0.1:8451](http://127.0.0.1:8451). The launcher accepts a [Groq key](https://console.groq.com/keys) at a hidden terminal prompt. Press **Enter** to explore the inbox and write manual replies without a key. The server can also read `GROQ_API_KEY` from its environment. The launcher generates a temporary session secret automatically. Keep keys out of browser settings and frontend builds.
 
 <details>
 <summary><strong>Windows and frontend development</strong></summary>
@@ -69,19 +82,20 @@ For hot reload, keep the Python server running and start `npm run dev` in a seco
 
 [![API, inbox and accessibility checks](https://github.com/KarthikRamesh9149/TicketSense/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/KarthikRamesh9149/TicketSense/actions/workflows/checks.yml)
 
-With the environment active and npm dependencies installed, run the same checks as CI.
+With the environment active and npm dependencies installed, run the checks below. The first command verifies the local source against the recorded release. On Linux you can also use `sha256sum -c docs/production.sha256`.
 
 ```bash
+shasum -a 256 -c docs/production.sha256
 python -m pip install -r requirements-dev.txt
 python -m playwright install --only-shell chromium
 ruff check .
 ruff format --check .
-npm run check
+./node_modules/.bin/prettier --check src index.html vite.config.js vercel.json api/orders.json
 npm run build
 python -m pytest -q
 ```
 
-The [API tests](tests/test_desk.py) exercise policy boundaries, withdrawn requests, malformed responses and provider failures. The [browser tests](tests/test_inbox.py) check desktop and mobile layouts, editing, quota recovery and accessibility with axe. Both suites use controlled responses and need no API key.
+The [agent tests](tests/test_agent.py) exercise tool permissions, cancellation receipts and claim verification. The [API tests](tests/test_desk.py) cover withdrawn requests, visitor sessions, malformed responses and provider failures. The [browser tests](tests/test_inbox.py) check desktop and mobile layouts, editing, quota recovery and accessibility with axe. The tests use controlled responses and need no API key.
 
 ---
 

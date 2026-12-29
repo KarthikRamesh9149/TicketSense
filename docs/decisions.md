@@ -2,41 +2,51 @@
 
 [Back to the inbox guide](../README.md) · [Try the live demo](https://ticketsense-kartly.vercel.app/)
 
-The public edition uses a fixed snapshot of **8 December 2026**. A refund request will have the same age tomorrow as it does today. That makes policy boundaries reproducible.
+## Same question, different answer
 
-## One ticket, two independent checks
+> Please cancel my order KRT-104802.
 
-Consider the message **“Please cancel my order KRT-104801.”**
+The [inbox](../src/main.jsx) sends the customer’s message and a ticket number. The [API](../api/desk.py) loads a fresh copy of the six [fictional orders](../api/orders.json). All delivery windows use **8 December 2026** as the reference date.
 
-1. The classifier returns an intent and confidence. The service can handle order tracking, cancellation, new refunds and refund tracking. Other intents and low-confidence predictions go to a person.
-2. The service finds the headphones in the [demo records](../ticketsense/orders.json). Their dispatch date is 5 December. They have already shipped.
-3. The second model reads the message and four facts about the order. It proposes an intent, an action and whether the request was explicit. The server computes the permitted action separately.
-4. Both must agree on the intent and the return offer. The reply explains that cancellation is unavailable after dispatch and that the return window starts at delivery. A conflicting proposal goes to review.
+1. **Classify the request.** GPT-OSS 20B selects one of 12 intents or `OTHER`. Only high-confidence requests to track an order, cancel it, request a refund or check a refund can proceed automatically.
+2. **Check the wording.** The API distinguishes an unwanted item from a withdrawn cancellation. “Cancel it because I don’t need it” and “I don’t need to cancel it” have different consequences.
+3. **Read the order.** GPT-OSS 120B requests `get_order`. The [agent loop](../api/_engine.py) checks the order ID, runs the tool in Python and returns the observation. The backpack is packed.
+4. **Confirm the action.** A matching lookup, an explicit cancellation and an eligible status allow `cancel_order` to update this request’s copy of the order. The receipt records ₹1,899. The reply uses the store’s 5–7 day refund window.
+5. **Check the draft.** The verifier checks the action, receipt and factual claims. If a cancellation succeeded but the model failed to finish, the inbox can show the recorded cancellation while sending the wording to review.
 
-The model contracts reject extra fields. In particular, a model cannot override the order record by supplying a new amount, a different order ID or its own customer-facing text. The two models can still misunderstand a request in the same way. A support agent should read the original message before accepting a draft.
+Change the last digit to **KRT-104801**. The headphones have shipped. Cancellation is unavailable and the reply offers a return within seven days of delivery. The order remains shipped.
 
-## Cases to explore
+## What the agent can do
 
-| ID | Item | Recorded state | Example |
-| --- | --- | --- | --- |
-| `KRT-104801` | Headphones | Shipped | Ask for tracking. Compare the carrier and ETA with the timeline. |
-| `KRT-104802` | Backpack | Packed | Request cancellation, then try withdrawing the request. |
-| `KRT-104803` | Running shoes | Delivered, refund processing | Check the refund status. A second request should show the existing refund. |
-| `KRT-104804` | Smartwatch | Delivered, ₹8,999 | Ask for a refund. The amount exceeds the automatic eligibility limit. |
-| `KRT-104805` | Water bottle | Placed | Ask for an address change. That action requires review. |
-| `KRT-104806` | Desk lamp | Delivered, ₹749 | Request money back. The order is eligible under the seven-day rule. |
+| Tool | Effect |
+| --- | --- |
+| `get_order` | Read the matching order and calculate days since delivery. |
+| `track_shipment` | Read courier, tracking, shipment and delivery details. |
+| `get_refund_status` | Read the existing refund record, including an explicit empty result. |
+| `get_policy` | Read a named store rule. |
+| `cancel_order` | Cancel a placed or packed demo order and create a simulated refund receipt for this request. |
+| `handoff_to_human` | Record a simulated handoff and its reason. |
 
-For a new refund, the order must be delivered, the elapsed time must be **0 to 7 days inclusive**, the value must be **₹5,000 or less**, and there must be no prior refund. Eligibility never transfers funds. A simulated cancellation affects the displayed result for that ticket. It leaves the original records untouched.
+The model requests a tool with a JSON object. The application validates the tool name and arguments before running it. There are at most six agent turns. A malformed response or an unsupported claim can prompt a correction within that budget. There is one shared retry for eligible provider errors and a 30-second application deadline.
 
-## Browser and server
+**What Verified means.** The draft passed the implemented checks, including checks for recorded identifiers, dates, amounts, cancellation evidence and refund eligibility. A model can still misread a request or promise something the desk cannot do. Read the draft before copying it. An edit clears the verification mark.
 
-The React inbox stores tickets, edits and drafts in session storage. Resetting the inbox clears that working state. The server has no customer database connection. Every analysis reads the same six records.
+## More cases to try
 
-- `GET /api/desk` returns service status, whether a provider key is configured, and the model names. It makes no model request.
-- `POST /api/desk` accepts the inbox’s same-origin JSON request with the `X-TicketSense-Client` header set to `inbox`. The only accepted fields are `ticket_id` and `text`. The message limit is 2,000 characters.
-- `X-Request-ID` identifies the request. The response contains the action, reply, review flag, verification flag, order ID and a list of activity descriptions.
+| ID | Recorded state | Try this |
+| --- | --- | --- |
+| `KRT-104803` | Running shoes · refund processing | Ask when the refund started. The start date gives no confirmed bank credit date. |
+| `KRT-104804` | Smartwatch · delivered · ₹8,999 | Request money back. The amount exceeds the automatic eligibility limit. |
+| `KRT-104805` | Water bottle · placed | Ask for an address change. This requires human review. |
+| `KRT-104806` | Desk lamp · delivered · ₹749 | Ask “Where is my refund?” with the ID, then request a new refund in a second ticket. The distinction is **no existing refund** versus **eligible for a refund**. |
 
-A typical request from the inbox looks like this.
+A new refund needs a delivered order, **0 to 7 days** since delivery, an amount of **₹5,000 or less** and no existing refund. The decision reports eligibility. No money moves. For refund tracking, an explicit empty refund record must agree across two lookups. If the agent attempts to finish after a single lookup, the loop asks it to check the refund record. The verifier rejects missing or conflicting evidence.
+
+## API and sessions
+
+The first-party inbox calls `GET /api/desk` with the `X-TicketSense-Client` header set to `inbox`. This returns the model names and availability for the current session. It can also set a signed, HTTP-only visitor cookie. A plain request without the inbox header can report `live: false` even when the inbox is online.
+
+For an analysis, the browser submits a same-origin JSON `POST /api/desk` with that cookie and header. The ticket ID can contain up to 120 characters and the message up to 2,000.
 
 ```json
 {
@@ -45,17 +55,15 @@ A typical request from the inbox looks like this.
 }
 ```
 
-| Condition | Behaviour |
+The response includes a request ID, intent, confidence, action, reply, review and verification flags, order ID and readable activity. The client receives no raw model transcript. Each request has its own copy of the demo orders.
+
+| Outcome | Meaning |
 | --- | --- |
-| Missing or unknown order ID on a supported request | Ask for the order ID. |
-| Multiple orders, uncertain intent or unsupported action | Route to review. |
-| Invalid model output, timeout or conflicting actions | Withhold verification. Keep the ticket available for review. |
-| Bad input, oversized body or unsupported content type | Reject the request before model inference. |
-| Local request budget reached | Return HTTP 429 with a retry delay. |
-| Server key missing | Manual replies remain available. Analysis returns HTTP 503. |
+| Ask for an order ID | A supported request needs one known order. |
+| Review | The request is uncertain, unsupported or spans multiple orders, or the answer could not be verified. |
+| HTTP 401 | A visitor session is missing, expired or invalid. The inbox attempts to refresh it once. |
+| HTTP 413 or 422 | The request is oversized or the ticket fields are invalid. |
+| HTTP 429 | The visitor reached the worker’s request limit. The response includes a retry delay. |
+| HTTP 503 | No provider key is configured for the server. Manual drafts are available. |
 
-The worker keeps a rolling budget of six analyses per minute and 24 per hour. It resets on restart and is local to each worker. The hosted deployment has separate session and quota controls. See [security notes](../SECURITY.md) before exposing a new instance.
-
-## Change a rule
-
-Start with a boundary case in [the tests](../tests/test_desk.py). Update the [policy check](../ticketsense/policy.py), the [model instructions](../ticketsense/groq.py) and the [inbox policy text](../src/data.js) together. Run the API and browser suites before relying on the result.
+See [privacy and security](../SECURITY.md) for the data sent to Groq, session boundaries and hosting details.

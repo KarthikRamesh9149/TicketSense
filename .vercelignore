@@ -13,3 +13,10 @@ tests/
 *.pem
 *.key
 *.md
+ticketsense/
+requirements-dev.*
+requirements-local.txt
+pyproject.toml
+.gitattributes
+.gitignore
+tools/

@@ -1,4 +1,4 @@
-import orders from "../ticketsense/orders.json";
+import orders from "../api/orders.json";
 export { orders };
 export const ids = Object.keys(orders);
 export const initial = [

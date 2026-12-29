@@ -43,21 +43,23 @@ const write = (key, value) => {
     sessionStorage.setItem(key, JSON.stringify(value));
   } catch {}
 };
-const request = async (body) => {
+const auth = () => read("desk.auth", "");
+const request = async (body, token = auth(), refresh = true) => {
   const response = await fetch("/api/desk", {
     method: body ? "POST" : "GET",
     headers: {
       "X-TicketSense-Client": "inbox",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(53000),
     cache: "no-store",
   });
-  if (response.status === 503) {
-    throw new Error(
-      "AI is offline. You can still write a reply or try again later.",
-    );
+  if (response.status === 401 && body && refresh) {
+    write("desk.auth", "");
+    await request(null, "", false);
+    return request(body, "", false);
   }
   if (!response.ok) {
     const wait = Number(response.headers.get("Retry-After")) || 60;
@@ -359,7 +361,7 @@ function NewTicket({ create }) {
     </form>
   );
 }
-function SettingsPanel({ connection, reset, busy, retry }) {
+function SettingsPanel({ connection, reset, busy, lockWorkspace, retry }) {
   const [confirm, setConfirm] = useState(false);
   return (
     <>
@@ -373,12 +375,17 @@ function SettingsPanel({ connection, reset, busy, retry }) {
       </h3>
       <p>
         {connection.live
-          ? "GPT-OSS 20B identifies the request. GPT-OSS 120B proposes an action. The desk checks the policy and builds a reply from the order record."
+          ? "GPT-OSS 20B identifies the request. GPT-OSS 120B checks the order and drafts a reply for eligible tickets."
           : "If the service is unavailable, you can still write and edit replies."}
       </p>
       {!connection.live && (
         <button className="outline" onClick={retry}>
           Check connection
+        </button>
+      )}
+      {connection.owner && (
+        <button className="outline" onClick={lockWorkspace}>
+          Sign out of owner session
         </button>
       )}
       <h3 className="settingsTitle">Order desk</h3>
@@ -801,9 +808,29 @@ function App() {
   };
   const update = (id, patch) =>
     setRows((old) => old.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-  async function connect() {
+  async function lockWorkspace() {
     try {
-      const state = await request();
+      const response = await fetch("/api/desk?logout=1", {
+        method: "POST",
+        headers: { "X-TicketSense-Lock": "1" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw Error();
+      write("desk.auth", "");
+      await connect("");
+      notify("Signed out of owner session");
+    } catch {
+      notify("Could not sign out. Check your connection.");
+    }
+  }
+  async function connect(token = auth()) {
+    try {
+      let state = await request(null, token);
+      if (token && !state.owner) {
+        write("desk.auth", "");
+        state = await request(null, "");
+      }
       setConnection(state);
       return state;
     } catch {
@@ -1152,6 +1179,7 @@ function App() {
             <SettingsPanel
               connection={connection}
               retry={() => connect()}
+              lockWorkspace={lockWorkspace}
               reset={reset}
               busy={!!busy}
             />
