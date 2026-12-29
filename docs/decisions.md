@@ -9,10 +9,10 @@
 The [inbox](../src/main.jsx) sends the customer’s message and a ticket number. The [API](../api/desk.py) loads a fresh copy of the six [fictional orders](../api/orders.json). All delivery windows use **8 December 2026** as the reference date.
 
 1. **Classify the request.** GPT-OSS 20B selects one of 12 intents or `OTHER`. Only high-confidence requests to track an order, cancel it, request a refund or check a refund can proceed automatically.
-2. **Check the wording.** “Cancel it because I don’t need it” is a request to cancel. “Cancel it. Scratch that, I still want it” withdraws consent. The tool checks the message again before it can change an order or create a refund receipt.
+2. **Check the wording.** “Cancel order KRT-104802” authorises a cancellation. “Cancel my refund request for KRT-104802” refers to a refund, and “Cancel KRT-104802. No, leave it as is” withdraws consent. The tool checks the original message before it can change the order or create a refund receipt.
 3. **Read the order.** GPT-OSS 120B requests `get_order`. The [agent loop](../api/_engine.py) checks the order ID, runs the tool in Python and returns the observation. The backpack is packed.
 4. **Confirm the action.** A matching lookup, an explicit cancellation and an eligible status allow `cancel_order` to update this request’s copy of the order. The receipt records ₹1,899. The reply uses the store’s 5–7 day refund window.
-5. **Check the draft.** The verifier checks the action, receipt and factual claims. If a cancellation succeeded but the model failed to finish, the inbox can show the recorded cancellation while sending the wording to review.
+5. **Check the draft.** The verifier checks the action, receipt and factual claims. An estimated delivery date cannot confirm a courier pickup. An empty refund record cannot confirm a payment. A handoff uses the same 24-hour response window in the instructions and in the customer reply. If a cancellation succeeded but the model failed to finish, the inbox can show the recorded cancellation while sending the wording to review.
 
 Change the last digit to **KRT-104801**. The headphones have shipped. Cancellation is unavailable and the reply offers a return within seven days of delivery. The order remains shipped.
 

@@ -229,3 +229,60 @@ def test_confirmed_cancellation_reports_one_receipt_without_repeating_the_write(
         assert PACKED in result.reply and "₹1899" in result.reply and "5-7 days" in result.reply
         assert "99,998" not in result.reply and "2099" not in result.reply
         assert engine.get_order(PACKED)["refund"]["amount_inr"] == 1899
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Cancel my refund request for order {id}.",
+        "Cancel order {id}. No, leave it as is.",
+        "I decided against cancelling order {id}.",
+        "I want to cancel my return for order {id}.",
+        "Cancel the pickup for order {id}.",
+        "Please cancel the exchange on {id}.",
+        "Cancel order {id}. Wait!",
+        "Cancel my order {id}. I have decided against it.",
+        "Please cancel my order’s return request for {id}.",
+    ],
+)
+def test_withdrawal_or_wrong_request_never_changes_the_order(message):
+    with desk.scenario():
+        before = engine.get_order(PACKED)
+        result = engine.execute_command(
+            "cancel_order",
+            {"order_id": PACKED},
+            {PACKED},
+            [{"action": "get_order", "observation": before}],
+            message.format(id=PACKED),
+            "cancel_order",
+        )
+        assert "error" in result
+        assert engine.get_order(PACKED) == before and before["refund"] is None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Your refund has been authorised.",
+        "We authorized your refund.",
+        "Your order is out for delivery.",
+        "Your refund is on its way to your bank.",
+        "The courier has picked up your order.",
+        "Your order will arrive tomorrow.",
+        "Your parcel is in transit.",
+        "Your order is packed. Your refund is on its way.",
+        "Your order has left the warehouse.",
+    ],
+)
+def test_unobserved_shipment_and_payment_updates_are_held(claim):
+    with desk.scenario():
+        record = engine.get_order(PACKED)
+        draft = engine.AgentResult(
+            action="SHARE_STATUS",
+            reply=claim,
+            steps=[{"action": "get_order", "observation": record}],
+            observations=[record],
+        )
+        result = engine.gate(draft, "track_order")
+        assert result.needs_human and result.action == "ESCALATE"
+        assert result.reply == engine.HOLDING_REPLY and draft.reply == claim

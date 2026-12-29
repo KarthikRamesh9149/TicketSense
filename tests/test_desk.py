@@ -661,3 +661,27 @@ def test_after_cancellation_a_provider_failure_keeps_the_receipt_visible(offline
     # The verifier rejects a fallback draft that omits the recorded cancellation.
     assert response["error"] == "verification_failed"
     assert response["reply"] == desk.engine.HOLDING_REPLY
+
+
+def test_cancellation_without_an_order_number_asks_for_one(offline):
+    offline.replies.extend([label("cancel_order"), final("ASK_ORDER_ID", "Order number?")])
+    data = post(offline, {"ticket_id": "missing-id", "text": "Please cancel my order."})
+    assert data["action"] == "ASK_ORDER_ID" and not data["verified"]
+    assert not data.get("order_cancelled") and data["order_id"] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cancel my refund request for order KRT-104802.",
+        "Cancel order KRT-104802. No, leave it as is.",
+        "I decided against cancelling order KRT-104802.",
+        "I want to cancel my return for order KRT-104802.",
+    ],
+)
+def test_non_order_or_withdrawn_request_stops_before_an_order_write(offline, text):
+    offline.replies.append(label("cancel_order"))
+    data = post(offline, {"ticket_id": "withdrawal", "text": text})
+    assert data["action"] == "ESCALATE" and data["needs_human"] and not data["verified"]
+    assert "24 hours" in data["reply"] and len(offline.calls) == 1
+    assert "Cancelled the demo order" not in data["activity"] and not data.get("order_cancelled")

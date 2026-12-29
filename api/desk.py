@@ -360,8 +360,10 @@ def analyse(ticket, data, call):
     # Reuse the same cancellation check as the tool before spending more of
     # the shared visitor allowance on a conditional or withdrawn request.
     intent = label["intent"]
-    if intent == "cancel_order" and not engine.cancellation_requested(
-        ticket.text, engine.get_order(data.get("order_id"))
+    if (
+        intent == "cancel_order"
+        and ids
+        and not engine.cancellation_requested(ticket.text, engine.get_order(data.get("order_id")))
     ):
         data["activity"].append("Requested a manual check before cancelling")
         return
