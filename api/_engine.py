@@ -362,13 +362,34 @@ def order_observation(steps):
                  and s.get("observation", {}).get("order_id") and "error" not in s["observation"]), {})
 
 
+def cancellation_receipt(order, steps):
+    """Return the sole successful receipt only when it agrees with the pre-cancellation lookup."""
+    receipts = [s["observation"] for s in steps if s.get("action") == "cancel_order"
+                and s.get("observation", {}).get("ok") is True]
+    if len(receipts) != 1 or order.get("status") not in ("placed", "packed"):
+        return None
+    receipt = receipts[0]
+    if (receipt.get("order_id") == order.get("order_id") and receipt.get("status") == "cancelled"
+            and isinstance(order.get("amount_inr"), int)
+            and receipt.get("refund_amount_inr") == order["amount_inr"]):
+        return receipt
+    return None
+
+
 def customer_wording(reply, action, steps, tracking):
     """Use the receipt and public policy for timing. Never change the controller's chosen action."""
     order = order_observation(steps)
     if not order:
         return reply
     oid, refund = order["order_id"], order.get("refund")
-    # Leave suspect answers visible to the gate. Never cover up an invented ID, amount or date.
+    # For a completed write, render only the validated receipt. No model prose is sent.
+    if action == "CANCEL_ORDER":
+        receipt = cancellation_receipt(order, steps)
+        if receipt:
+            return (f"We’ve cancelled order {oid} (₹{receipt['refund_amount_inr']}). "
+                    f"{POLICY['cancelled_refund']}")
+        return reply  # The gate rejects a cancellation with no matching receipt.
+    # Other drafts with suspect numbers must remain visible to the gate.
     evidence = json.dumps([s["observation"] for s in steps], ensure_ascii=False)
     if (re.search(r"[\[\]{}<>]", reply)
             or any(v not in evidence for v in re.findall(r"KRT-\d+|TRK\d+|\d{4}-\d{2}-\d{2}", reply, re.I))
@@ -376,11 +397,6 @@ def customer_wording(reply, action, steps, tracking):
                    for v in re.findall(AMOUNT_RE, " ".join(reply.split()), re.I))
             or re.search(r"(?:₹|Rs\.?|INR)\s*[\d,]+\.\d", reply, re.I)):
         return reply
-    if action == "CANCEL_ORDER" and any(
-            s["action"] == "cancel_order" and s["observation"].get("ok") is True
-            and s["observation"].get("order_id") == oid for s in steps):
-        return (f"We’ve cancelled order {oid} (₹{order['amount_inr']}). "
-                f"{POLICY['cancelled_refund']}")
     if action == "OFFER_RETURN" and order["status"] in ("shipped", "delivered"):
         event = "been delivered" if order["status"] == "delivered" else "shipped"
         return f"Order {oid} has already {event}, so we can’t cancel it. {POLICY['return']}"
@@ -489,6 +505,10 @@ def run_agent(ticket_text, model, max_steps=6, call=llm, *, intent=None) -> Agen
             if ids and action != "ESCALATE" and not looked_up:
                 observe({"error": "You must call get_order before giving a final answer."})
                 continue
+            if action not in ("CANCEL_ORDER", "ESCALATE") and cancellation_receipt(order_observation(steps), steps):
+                observe({"error": "The cancellation already succeeded. Report the receipt with CANCEL_ORDER. "
+                                  "Do not run cancel_order again."})
+                continue
             if action not in ("ASK_ORDER_ID", "ESCALATE") and (not isinstance(reply, str) or not reply.strip()):
                 observe({"error": "final.reply must be a non-empty string."})
                 continue
@@ -586,6 +606,8 @@ def verify(result, intent=None):
     if action == "CANCEL_ORDER":
         if not cancelled:
             problems.append("no cancellation receipt in this run")
+        elif not cancellation_receipt(order, result.steps):
+            problems.append("cancellation receipt conflicts with the order")
         if intent not in (None, "cancel_order"):
             problems.append("cancellation was not requested")
     days, amount = order.get("days_since_delivery"), order.get("amount_inr")

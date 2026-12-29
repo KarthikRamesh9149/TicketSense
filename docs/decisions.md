@@ -42,7 +42,7 @@ The model requests a tool with a JSON object. The application validates the tool
 
 A new refund needs a delivered order, **0 to 7 days** since delivery, an amount of **₹5,000 or less** and no existing refund. The decision reports eligibility. No money moves. For refund tracking, an explicit empty refund record must agree across two lookups. If the agent attempts to finish after a single lookup, the loop asks it to check the refund record. The verifier rejects missing or conflicting evidence.
 
-The verifier checks the wording of the reply as well as its action. A draft such as “We approved your refund” requires supporting records even if the model labels it as a simple status update. A cancellation receipt can support the store’s refund policy, but cannot establish that a bank has credited the money. The [agent tests](../tests/test_agent.py) exercise these cases without a provider key.
+The verifier checks the wording of the reply as well as its action. A draft such as “We approved your refund” requires supporting records even if the model labels it as a simple status update. For a successful cancellation, the agent checks the order ID, state and amount against the receipt. It then writes a confirmation directly from those records and the store policy. A receipt alone cannot establish that a bank has credited the money. The [agent tests](../tests/test_agent.py) exercise these cases without a provider key.
 
 ## API and sessions
 

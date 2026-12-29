@@ -201,3 +201,31 @@ def test_gate_requires_proof_for_active_claims(claim):
         result = engine.gate(draft, "track_order")
         assert result.needs_human and result.action == "ESCALATE"
         assert result.reply == engine.HOLDING_REPLY
+
+
+@pytest.mark.parametrize(
+    "drafts",
+    [
+        [("CANCEL_ORDER", "Cancelled [order] for ₹99,998. It was paid on 2099-05-01.")],
+        [("SHARE_STATUS", "Order is packed."), ("CANCEL_ORDER", "Cancelled.")],
+    ],
+)
+def test_confirmed_cancellation_reports_one_receipt_without_repeating_the_write(drafts):
+    outputs = iter(
+        [
+            {"action": "get_order", "arguments": {"order_id": PACKED}},
+            {"action": "cancel_order", "arguments": {"order_id": PACKED}},
+            *[{"final": {"action": action, "reply": reply}} for action, reply in drafts],
+        ]
+    )
+
+    def respond(messages, model, **kwargs):
+        return {"content": json.dumps(next(outputs))}
+
+    with desk.scenario():
+        result = engine.guarded_agent(REQUEST, engine.LARGE, "cancel_order", respond)
+        assert result.action == "CANCEL_ORDER" and not result.needs_human
+        assert sum(s["action"] == "cancel_order" for s in result.steps) == 1
+        assert PACKED in result.reply and "₹1899" in result.reply and "5-7 days" in result.reply
+        assert "99,998" not in result.reply and "2099" not in result.reply
+        assert engine.get_order(PACKED)["refund"]["amount_inr"] == 1899
