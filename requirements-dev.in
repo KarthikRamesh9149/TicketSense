@@ -1,0 +1,5 @@
+-r requirements.in
+pytest==9.2.0
+ruff>=0.14,<1
+httpx2>=2.0,<3
+playwright==1.66.0

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 336" width="1360" height="336" role="img" aria-labelledby="title desc">
+  <title id="title">TicketSense</title>
+  <desc id="desc">An AI order desk. A blue ticket and a white shipping slip with a verified checkmark.</desc>
+  <defs>
+    <linearGradient id="blue" x1="0" x2="1" y1=".3" y2=".7">
+      <stop stop-color="#0a32c7"/><stop offset=".52" stop-color="#114dff"/><stop offset="1" stop-color="#477dff"/>
+    </linearGradient>
+    <linearGradient id="slip" x1=".5" x2=".8" y1="0" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#f0f5ff"/>
+    </linearGradient>
+    <linearGradient id="back" x1=".5" x2="1" y1="0" y2=".8">
+      <stop stop-color="#deefff"/><stop offset="1" stop-color="#78b2ff"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.3" fill="white" opacity=".23"/></pattern>
+    <pattern id="bars" width="30" height="60" patternUnits="userSpaceOnUse">
+      <path fill="#091c46" d="M0 0h2v60H0zM4 0h5v60H4zM12 0h2v60h-2zM15 0h3v60h-3zM21 0h1v60h-1zM24 0h4v60h-4z"/>
+    </pattern>
+    <path id="ticket" d="M20 0H235a14 14 0 0 0 28 0h75q20 0 20 20v158q0 20-20 20h-75a14 14 0 0 0-28 0H20q-20 0-20-20V20Q0 0 20 0Z"/>
+    <clipPath id="frame"><rect width="1360" height="336" rx="26"/></clipPath>
+    <filter id="shade" x="-50%" width="200%" y="-45%" height="230%">
+      <feDropShadow dx="0" dy="15" stdDeviation="14" flood-color="#00196e" flood-opacity=".34"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1360" height="336" fill="url(#blue)"/>
+    <path fill="url(#dots)" d="M709 0h651v336H709z"/>
+    <g fill="none" stroke="#d2edff">
+      <circle cx="1055" cy="151" r="290" stroke-opacity=".25"/>
+      <circle cx="1055" cy="151" r="331" stroke-opacity=".18"/>
+      <path d="M534 355C921 254 751 33 963 80S1097 326 1394 189" stroke-width="2" stroke-opacity=".62" stroke-dasharray="7 10"/>
+      <circle cx="764" cy="228" r="7" fill="#b7daff" stroke-width="4" stroke-opacity=".4"/>
+    </g>
+    <g fill="white" font-family="Inter,Helvetica Neue,Arial,sans-serif">
+      <path transform="translate(76 74) scale(1.08)" d="M2 12.5Q2 11 3.6 10.5L38 1q1.7-.4 1.45 1.3L37.7 12l5 7.7q1 1.5-.9 2L3 34Q2 34.3 2 33Z"/>
+      <text x="140" y="102" font-size="20" letter-spacing="4" font-weight="600" fill="#dbe9ff">KARTLY ORDER DESK</text>
+      <text x="72" y="205" font-size="105" letter-spacing="-6.2" font-weight="750">TicketSense</text>
+      <text x="78" y="263" font-size="31" letter-spacing="-.6" fill="#ebf2ff">AI replies checked against order records.</text>
+    </g>
+    <g transform="translate(846 73) rotate(10 180 99)">
+      <use href="#ticket" fill="url(#back)" stroke="#b8e5ff" stroke-width="2"/>
+      <path d="M249 20v156" stroke="#598dde" stroke-width="2" stroke-dasharray="7 7"/>
+    </g>
+    <g transform="translate(892 66) rotate(-9 179 99)" filter="url(#shade)">
+      <use href="#ticket" fill="url(#slip)"/>
+      <path d="M249 20v158" stroke="#b8c9e7" stroke-width="2" stroke-dasharray="7 7"/>
+      <g font-family="Arial,Helvetica,sans-serif" font-weight="bold">
+        <text x="29" y="45" fill="#2c57d5" font-size="15" letter-spacing="2.8">ORDER ID</text>
+        <text x="27" y="87" fill="#0c214a" font-size="32" letter-spacing="-.6">KRT-104801</text>
+        <rect x="29" y="115" width="185" height="51" fill="url(#bars)"/>
+        <circle cx="303" cy="86" r="32" fill="#dcf8ea"/>
+        <circle cx="303" cy="86" r="23" fill="#0f925c"/>
+        <path d="m292 86 7 7 15-16" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <text x="303" y="143" text-anchor="middle" font-size="13" letter-spacing="1" fill="#087547">VERIFIED</text>
+      </g>
+    </g>
+    <path fill="#ddf6ff" d="M1272 23q3 21 20 23-17 3-20 23-2-20-20-23 18-2 20-23ZM842 239q3 21 20 23-17 3-20 23-2-20-20-23 18-2 20-23Z"/>
+  </g>
+</svg>
